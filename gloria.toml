@@ -1,6 +1,6 @@
 id = "WindowsTweaks"
 name = "WindowsTweaks"
-version = "0.1.0"
+version = "0.1.1"
 main_exe = "WindowsTweaks.exe"
 icon = "Windows Tweaks.ico"
 description = "Windows 11 WPF utility and registry tweaks"
