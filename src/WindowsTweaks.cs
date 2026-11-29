@@ -17,6 +17,9 @@ using System.Windows.Media.Imaging;
 using System.Xml;
 using Microsoft.Win32;
 
+[assembly: System.Reflection.AssemblyTitle("WindowsTweaks")]
+[assembly: System.Reflection.AssemblyProduct("WindowsTweaks")]
+
 namespace WindowsTweaksApp
 {
     public enum TweakState
