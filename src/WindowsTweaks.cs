@@ -57,6 +57,7 @@ namespace WindowsTweaksApp
         public bool UltimatePowerPlan { get; set; }
         public bool RemoveDesktopWatermark { get; set; }
         public bool BlackWindowBorders { get; set; }
+        public bool DisableWindowShadows { get; set; }
     }
 
     public class CardMeta
@@ -73,6 +74,12 @@ namespace WindowsTweaksApp
 
         [DllImport("user32.dll", SetLastError = true)]
         public static extern bool SystemParametersInfo(uint uiAction, uint uiParam, int[] pvParam, uint fWinIni);
+
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfo", SetLastError = true)]
+        public static extern bool SystemParametersInfoPtr(uint uiAction, uint uiParam, IntPtr pvParam, uint fWinIni);
+
+        [DllImport("user32.dll", EntryPoint = "SystemParametersInfo", SetLastError = true)]
+        public static extern bool SystemParametersInfoBool(uint uiAction, uint uiParam, ref bool pvParam, uint fWinIni);
 
         public static void NotifyShell()
         {
@@ -856,6 +863,36 @@ namespace WindowsTweaksApp
             }
         }
 
+        // 16. Disable Window Shadows ("Show shadows under windows" in Performance Options)
+        private const uint SPI_GETDROPSHADOW = 0x1024;
+        private const uint SPI_SETDROPSHADOW = 0x1025;
+
+        public static TweakStatus GetWindowShadowsStatus()
+        {
+            bool on = true;
+            NativeMethods.SystemParametersInfoBool(SPI_GETDROPSHADOW, 0, ref on, 0);
+            if (!on)
+                return new TweakStatus { State = TweakState.Applied, Detail = "Window drop shadows are off" };
+            return new TweakStatus { State = TweakState.Default, Detail = "Windows draw the default drop shadow" };
+        }
+
+        public static void ApplyDisableWindowShadows()
+        {
+            SetDropShadow(false);
+        }
+
+        public static void RevertDisableWindowShadows()
+        {
+            SetDropShadow(true);
+        }
+
+        private static void SetDropShadow(bool enabled)
+        {
+            // SPIF_UPDATEINIFILE | SPIF_SENDCHANGE: saves it to UserPreferencesMask and applies it at once.
+            if (!NativeMethods.SystemParametersInfoPtr(SPI_SETDROPSHADOW, 0, new IntPtr(enabled ? 1 : 0), 0x03))
+                throw new System.ComponentModel.Win32Exception();
+        }
+
         public static void CreateRestorePoint()
         {
             string cmd =
@@ -1288,7 +1325,7 @@ namespace WindowsTweaksApp
                             <StackPanel>
                                 <Grid>
                                     <TextBlock Text='ACTIVE TWEAKS' FontSize='10' FontWeight='Bold' Foreground='#64748B'/>
-                                    <TextBlock x:Name='TxtActiveRatio' Text='0 / 15' FontSize='12' FontWeight='Bold' Foreground='#60A5FA' HorizontalAlignment='Right'/>
+                                    <TextBlock x:Name='TxtActiveRatio' Text='0 / 16' FontSize='12' FontWeight='Bold' Foreground='#60A5FA' HorizontalAlignment='Right'/>
                                 </Grid>
                                 <Border Background='#1E293B' Height='6' CornerRadius='3' Margin='0,8,0,0'>
                                     <Border x:Name='BarProgress' Background='#3B82F6' Height='6' CornerRadius='3' HorizontalAlignment='Left' Width='0'/>
@@ -1663,6 +1700,32 @@ namespace WindowsTweaksApp
                                 </Grid>
                             </Border>
 
+                            <!-- 16. Disable Window Shadows -->
+                            <Border x:Name='CardWindowShadows' Style='{StaticResource TweakCard}'>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width='42'/>
+                                        <ColumnDefinition Width='*'/>
+                                        <ColumnDefinition Width='Auto'/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column='0' Width='36' Height='36' CornerRadius='8' Background='#1F2937' VerticalAlignment='Center'>
+                                        <TextBlock Text='&#xE81E;' FontFamily='Segoe MDL2 Assets' FontSize='15' Foreground='#E5E7EB' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                                    </Border>
+                                    <StackPanel Grid.Column='1' Margin='12,0,14,0'>
+                                        <StackPanel Orientation='Horizontal'>
+                                            <TextBlock Text='Disable Window Shadows' FontSize='13.5' FontWeight='SemiBold'/>
+                                            <Border x:Name='PillWindowShadows' CornerRadius='4' Padding='7,2' Margin='10,0,0,0'>
+                                                <TextBlock x:Name='LblWindowShadows' Text='...' FontSize='10' FontWeight='Bold'/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text='Turns off the soft drop shadow Windows draws around every window (the Performance Options setting &quot;Show shadows under windows&quot;). Applies instantly; pairs well with Solid Black Window Borders.'
+                                                   FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
+                                        <TextBlock x:Name='DetWindowShadows' Text='' FontSize='11' Foreground='#5E6F88' Margin='0,2,0,0'/>
+                                    </StackPanel>
+                                    <CheckBox x:Name='TglWindowShadows' Grid.Column='2' Style='{StaticResource ToggleSwitch}'/>
+                                </Grid>
+                            </Border>
+
                             <!-- 8. Disable Windows Sounds -->
                             <Border x:Name='CardSounds' Style='{StaticResource TweakCard}'>
                                 <Grid>
@@ -1994,6 +2057,7 @@ namespace WindowsTweaksApp
                 new CardMeta { Card = (Border)win.FindName("CardContextMenu"), Category = "Shell",  SearchText = "restore classic right click context menu windows 10" },
                 new CardMeta { Card = (Border)win.FindName("CardWatermark"),   Category = "Shell",  SearchText = "remove hide desktop watermark evaluation license valid build test mode ltsc" },
                 new CardMeta { Card = (Border)win.FindName("CardBlackBorders"), Category = "Shell", SearchText = "black window border white outline frame accent color title bar dwm dark" },
+                new CardMeta { Card = (Border)win.FindName("CardWindowShadows"), Category = "Shell", SearchText = "window shadow drop shadow dark edge performance visual effects dwm" },
                 new CardMeta { Card = (Border)win.FindName("CardSounds"),      Category = "System", SearchText = "disable windows system startup sounds mute audio beep" },
                 new CardMeta { Card = (Border)win.FindName("CardMouseAccel"),  Category = "System", SearchText = "disable mouse acceleration enhance pointer precision raw input" },
                 new CardMeta { Card = (Border)win.FindName("CardStickyKeys"),  Category = "System", SearchText = "disable sticky keys filter keys toggle shift popup beep" },
@@ -2140,6 +2204,7 @@ namespace WindowsTweaksApp
                     TweakStatus s13 = TweakEngine.GetPowerPlanStatus();
                     TweakStatus s14 = TweakEngine.GetWatermarkStatus();
                     TweakStatus s15 = TweakEngine.GetBlackBordersStatus();
+                    TweakStatus s16 = TweakEngine.GetWindowShadowsStatus();
 
                     applyCardStatus("PillStartMenu", "LblStartMenu", "DetStartMenu", "TglStartMenu", s1);
                     applyCardStatus("PillWebSearch", "LblWebSearch", "DetWebSearch", "TglWebSearch", s2);
@@ -2158,8 +2223,9 @@ namespace WindowsTweaksApp
                     applyCardStatus("PillPowerPlan", "LblPowerPlan", "DetPowerPlan", "TglPowerPlan", s13);
                     applyCardStatus("PillWatermark", "LblWatermark", "DetWatermark", "TglWatermark", s14);
                     applyCardStatus("PillBlackBorders", "LblBlackBorders", "DetBlackBorders", "TglBlackBorders", s15);
+                    applyCardStatus("PillWindowShadows", "LblWindowShadows", "DetWindowShadows", "TglWindowShadows", s16);
 
-                    TweakStatus[] all = new[] { s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15 };
+                    TweakStatus[] all = new[] { s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16 };
                     int active = 0;
                     foreach (TweakStatus ts in all) if (ts.State == TweakState.Applied) active++;
 
@@ -2353,6 +2419,16 @@ namespace WindowsTweaksApp
                     runSafe("Restore Default Window Borders", TweakEngine.RevertBlackBorders, null);
             };
 
+            CheckBox tglWindowShadows = (CheckBox)win.FindName("TglWindowShadows");
+            tglWindowShadows.Click += delegate
+            {
+                if (_suppressToggleEvents) return;
+                if (tglWindowShadows.IsChecked == true)
+                    runSafe("Disable Window Shadows", TweakEngine.ApplyDisableWindowShadows, null);
+                else
+                    runSafe("Restore Window Shadows", TweakEngine.RevertDisableWindowShadows, null);
+            };
+
             CheckBox tglSounds = (CheckBox)win.FindName("TglSounds");
             tglSounds.Click += delegate
             {
@@ -2504,7 +2580,8 @@ namespace WindowsTweaksApp
                             PowerShellExecPolicy = (tglExec.IsChecked == true),
                             UltimatePowerPlan = (tglPower.IsChecked == true),
                             RemoveDesktopWatermark = (tglWatermark.IsChecked == true),
-                            BlackWindowBorders = (tglBlackBorders.IsChecked == true)
+                            BlackWindowBorders = (tglBlackBorders.IsChecked == true),
+                            DisableWindowShadows = (tglWindowShadows.IsChecked == true)
                         };
                         JavaScriptSerializer ser = new JavaScriptSerializer();
                         File.WriteAllText(sfd.FileName, ser.Serialize(prof));
@@ -2546,6 +2623,7 @@ namespace WindowsTweaksApp
                         if (p.UltimatePowerPlan) TweakEngine.ApplyUltimatePowerPlan(); else TweakEngine.RevertUltimatePowerPlan();
                         if (p.RemoveDesktopWatermark) TweakEngine.ApplyWatermarkPatch(); else TweakEngine.RevertWatermarkPatch();
                         if (p.BlackWindowBorders) TweakEngine.ApplyBlackBorders(); else TweakEngine.RevertBlackBorders();
+                        if (p.DisableWindowShadows) TweakEngine.ApplyDisableWindowShadows(); else TweakEngine.RevertDisableWindowShadows();
 
                         refreshAll();
                         log("Imported & applied profile: " + Path.GetFileName(ofd.FileName), "OK");
@@ -2570,7 +2648,7 @@ namespace WindowsTweaksApp
 
             ((Button)win.FindName("BtnApplyAll")).Click += delegate
             {
-                runSafe("Apply All 15 Tweaks", delegate
+                runSafe("Apply All 16 Tweaks", delegate
                 {
                     TweakEngine.ApplyStartMenu();
                     TweakEngine.ApplyWebSearch();
@@ -2587,19 +2665,20 @@ namespace WindowsTweaksApp
                     TweakEngine.ApplyUltimatePowerPlan();
                     TweakEngine.ApplyWatermarkPatch();
                     TweakEngine.ApplyBlackBorders();
-                }, "All 15 tweaks applied! Click 'Restart Explorer Now' (and sign out/in once for Start Menu).");
+                    TweakEngine.ApplyDisableWindowShadows();
+                }, "All 16 tweaks applied! Click 'Restart Explorer Now' (and sign out/in once for Start Menu).");
             };
 
             ((Button)win.FindName("BtnRevertAll")).Click += delegate
             {
                 MessageBoxResult confirm = MessageBox.Show(
-                    "Revert all 15 tweaks back to Windows defaults?",
+                    "Revert all 16 tweaks back to Windows defaults?",
                     "Confirm Revert All",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
                 if (confirm != MessageBoxResult.Yes) return;
 
-                runSafe("Revert All 15 Tweaks", delegate
+                runSafe("Revert All 16 Tweaks", delegate
                 {
                     TweakEngine.RevertStartMenu();
                     TweakEngine.RevertWebSearch();
@@ -2616,7 +2695,8 @@ namespace WindowsTweaksApp
                     TweakEngine.RevertUltimatePowerPlan();
                     TweakEngine.RevertWatermarkPatch();
                     TweakEngine.RevertBlackBorders();
-                }, "All 15 tweaks reverted! Restart Explorer to restore default shell UI.");
+                    TweakEngine.RevertDisableWindowShadows();
+                }, "All 16 tweaks reverted! Restart Explorer to restore default shell UI.");
             };
 
             ((Button)win.FindName("BtnRefresh")).Click += delegate
@@ -2627,7 +2707,7 @@ namespace WindowsTweaksApp
 
             setCategory("All");
             refreshAll();
-            log("Ready. 15 tweaks, WinUtil, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
+            log("Ready. 16 tweaks, WinUtil, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
 
             return win;
         }

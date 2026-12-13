@@ -56,12 +56,20 @@ namespace WindowsTweaksApp
         [DllImport("user32.dll")]
         private static extern bool PeekMessage(out MSG msg, IntPtr hWnd, uint min, uint max, uint remove);
         [DllImport("user32.dll")]
+        private static extern bool IsWindowVisible(IntPtr hWnd);
+        [DllImport("winmm.dll")]
+        private static extern uint timeBeginPeriod(uint ms);
+        [DllImport("winmm.dll")]
+        private static extern uint timeEndPeriod(uint ms);
+        [DllImport("user32.dll")]
         private static extern bool TranslateMessage(ref MSG msg);
         [DllImport("user32.dll")]
         private static extern IntPtr DispatchMessage(ref MSG msg);
 
         private const uint GA_ROOT = 2;
         private const uint EVENT_SYSTEM_FOREGROUND = 0x0003;
+        private const uint EVENT_SYSTEM_SWITCHSTART = 0x0014;  // Alt+Tab; the range runs through
+        private const uint EVENT_SYSTEM_MINIMIZEEND = 0x0017;  // switch end and minimize start/end
         private const uint EVENT_OBJECT_CREATE = 0x8000;
         private const uint EVENT_OBJECT_SHOW = 0x8002;
         private const uint WINEVENT_OUTOFCONTEXT = 0x0000;
@@ -69,9 +77,22 @@ namespace WindowsTweaksApp
         private const uint QS_ALLINPUT = 0x04FF;
         private const uint PM_REMOVE = 0x0001;
         private const uint INFINITE = 0xFFFFFFFF;
+        private const uint WAIT_TIMEOUT = 0x102;
+
+        // Some apps (Chromium/Electron ones such as Claude, Chrome, VS Code) set their own border
+        // color again whenever they gain or lose focus, so a one-time paint does not stick. The
+        // helper repaints in a quick burst after every focus change or Alt+Tab (with a 1 ms timer
+        // only during the burst, so the light border is back to black within a frame or two) and
+        // also sweeps all visible windows regularly.
+        private const int SweepIntervalMs = 2000;
+        private static readonly int[] BurstOffsetsMs = { 4, 10, 18, 30, 50, 80, 130, 220, 400, 700 };
 
 #if BORDER_CLI
         private static WinEventProc _hookProc; // kept alive for the native hook
+        private static readonly Stopwatch _clock = Stopwatch.StartNew();
+        private static long NowMs() { return _clock.ElapsedMilliseconds; }
+        private static long _burstStart = -1;  // NowMs() when the current repaint burst began, -1 = none
+        private static int _burstStep;
 #endif
 
         private static void Paint(IntPtr hWnd, uint color)
@@ -83,6 +104,11 @@ namespace WindowsTweaksApp
         public static void PaintAll(uint color)
         {
             EnumWindows(delegate(IntPtr h, IntPtr l) { Paint(h, color); return true; }, IntPtr.Zero);
+        }
+
+        private static void PaintVisible(uint color)
+        {
+            EnumWindows(delegate(IntPtr h, IntPtr l) { if (IsWindowVisible(h)) Paint(h, color); return true; }, IntPtr.Zero);
         }
 
         public static bool IsRunning()
@@ -199,10 +225,36 @@ namespace WindowsTweaksApp
 
         private static void OnWinEvent(IntPtr hHook, uint evt, IntPtr hWnd, int idObject, int idChild, uint thread, uint time)
         {
+#if BORDER_CLI
+            // Focus changes and Alt+Tab make some apps reset their border: repaint everything now
+            // and keep repainting for a moment.
+            if (evt == EVENT_SYSTEM_FOREGROUND || (evt >= EVENT_SYSTEM_SWITCHSTART && evt <= EVENT_SYSTEM_MINIMIZEEND))
+            {
+                PaintVisible(ColorBlack);
+                StartBurst();
+                return;
+            }
+#endif
             if (hWnd == IntPtr.Zero || idObject != 0 || idChild != 0) return;
             if (GetAncestor(hWnd, GA_ROOT) != hWnd) return;
             Paint(hWnd, ColorBlack);
         }
+
+#if BORDER_CLI
+        private static void StartBurst()
+        {
+            if (_burstStart < 0) timeBeginPeriod(1);
+            _burstStart = NowMs();
+            _burstStep = 0;
+        }
+
+        private static void EndBurst()
+        {
+            if (_burstStart < 0) return;
+            _burstStart = -1;
+            timeEndPeriod(1);
+        }
+#endif
 
 #if BORDER_CLI
         [STAThread]
@@ -225,13 +277,36 @@ namespace WindowsTweaksApp
                     uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
                     IntPtr hookShow = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, IntPtr.Zero, _hookProc, 0, 0, flags);
                     IntPtr hookFg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _hookProc, 0, 0, flags);
+                    IntPtr hookSwitch = SetWinEventHook(EVENT_SYSTEM_SWITCHSTART, EVENT_SYSTEM_MINIMIZEEND, IntPtr.Zero, _hookProc, 0, 0, flags);
 
                     PaintAll(ColorBlack);
 
                     IntPtr[] handles = new IntPtr[] { stop.SafeWaitHandle.DangerousGetHandle() };
+                    long nextSweep = NowMs() + SweepIntervalMs;
                     while (true)
                     {
-                        uint r = MsgWaitForMultipleObjects(1, handles, false, INFINITE, QS_ALLINPUT);
+                        long now = NowMs();
+                        long due = nextSweep;
+                        if (_burstStart >= 0)
+                        {
+                            long burstDue = _burstStart + BurstOffsetsMs[_burstStep];
+                            if (burstDue < due) due = burstDue;
+                        }
+                        uint wait = due <= now ? 0 : (uint)(due - now);
+
+                        uint r = MsgWaitForMultipleObjects(1, handles, false, wait, QS_ALLINPUT);
+                        if (r == WAIT_TIMEOUT)
+                        {
+                            now = NowMs();
+                            if (_burstStart >= 0)
+                            {
+                                while (_burstStep < BurstOffsetsMs.Length && now >= _burstStart + BurstOffsetsMs[_burstStep]) _burstStep++;
+                                if (_burstStep >= BurstOffsetsMs.Length) EndBurst();
+                            }
+                            if (now >= nextSweep) nextSweep = now + SweepIntervalMs;
+                            PaintVisible(ColorBlack);
+                            continue;
+                        }
                         if (r != 1) break; // 0 = stop requested, anything else = failure
                         MSG msg;
                         while (PeekMessage(out msg, IntPtr.Zero, 0, 0, PM_REMOVE))
@@ -243,6 +318,8 @@ namespace WindowsTweaksApp
 
                     if (hookShow != IntPtr.Zero) UnhookWinEvent(hookShow);
                     if (hookFg != IntPtr.Zero) UnhookWinEvent(hookFg);
+                    if (hookSwitch != IntPtr.Zero) UnhookWinEvent(hookSwitch);
+                    EndBurst();
                     PaintAll(ColorDefault);
                     GC.KeepAlive(_hookProc);
                 }
