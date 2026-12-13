@@ -56,6 +56,7 @@ namespace WindowsTweaksApp
         public bool PowerShellExecPolicy { get; set; }
         public bool UltimatePowerPlan { get; set; }
         public bool RemoveDesktopWatermark { get; set; }
+        public bool BlackWindowBorders { get; set; }
     }
 
     public class CardMeta
@@ -76,6 +77,21 @@ namespace WindowsTweaksApp
         public static void NotifyShell()
         {
             try { SHChangeNotify(0x08000000, 0x0000, IntPtr.Zero, IntPtr.Zero); }
+            catch { }
+        }
+
+        [DllImport("user32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+        public static extern IntPtr SendMessageTimeout(IntPtr hWnd, uint msg, IntPtr wParam, string lParam, uint fuFlags, uint uTimeout, out IntPtr lpdwResult);
+
+        // Broadcasts WM_SETTINGCHANGE("ImmersiveColorSet") so DWM and apps re-read accent/colorization settings.
+        public static void BroadcastColorChange()
+        {
+            try
+            {
+                IntPtr result;
+                // HWND_BROADCAST = 0xFFFF, WM_SETTINGCHANGE = 0x001A, SMTO_ABORTIFHUNG = 0x0002
+                SendMessageTimeout(new IntPtr(0xFFFF), 0x001A, IntPtr.Zero, "ImmersiveColorSet", 0x0002, 3000, out result);
+            }
             catch { }
         }
 
@@ -739,6 +755,107 @@ namespace WindowsTweaksApp
             WatermarkPatcher.RefreshDesktopWallpaper();
         }
 
+        // 15. Solid Black Window Borders (per-window DWMWA_BORDER_COLOR, kept up by a logon helper)
+        private const string DwmKey = @"Software\Microsoft\Windows\DWM";
+        private const string BackupKey = @"Software\WindowsTweaks\Backup";
+
+        public static TweakStatus GetBlackBordersStatus()
+        {
+            bool startup = false;
+            try { startup = BorderPainter.IsStartupEntryInstalled(); }
+            catch { }
+            bool running = BorderPainter.IsRunning();
+            if (startup && running)
+                return new TweakStatus { State = TweakState.Applied, Detail = "Border helper running; every window gets a black border" };
+            if (startup || running)
+                return new TweakStatus { State = TweakState.Partial, Detail = string.Format("Startup entry={0}, Helper={1}", startup ? "Installed" : "Missing", running ? "Running" : "Stopped") };
+            return new TweakStatus { State = TweakState.Default, Detail = "Default thin light/grey Windows 11 window border" };
+        }
+
+        public static void ApplyBlackBorders()
+        {
+            RestoreLegacyAccentBackup();
+            BorderPainter.Install();
+        }
+
+        public static void RevertBlackBorders()
+        {
+            BorderPainter.Uninstall();
+            RestoreLegacyAccentBackup();
+        }
+
+        // An earlier build of this tweak painted the accent color black instead. Put the user's
+        // own accent values back if that backup is still around.
+        private static readonly string[] DwmBorderValues = { "AccentColor", "AccentColorInactive", "ColorPrevalence", "EnableWindowColorization", "ColorizationColor", "ColorizationAfterglow" };
+
+        private static void RestoreLegacyAccentBackup()
+        {
+            if (GetDword(RegistryHive.CurrentUser, BackupKey, "DwmBackedUp") != 1) return;
+
+            int? prevalence = GetDword(RegistryHive.CurrentUser, BackupKey, "DwmColorPrevalence");
+            int restoredPrevalence = prevalence.HasValue ? prevalence.Value : 0;
+
+            foreach (string name in DwmBorderValues)
+            {
+                int? saved = GetDword(RegistryHive.CurrentUser, BackupKey, "Dwm" + name);
+                if (saved.HasValue)
+                    SetReg(RegistryHive.CurrentUser, RegistryView.Registry64, DwmKey, name, saved.Value, RegistryValueKind.DWord);
+                else if (name == "ColorPrevalence" || name == "EnableWindowColorization")
+                    SetReg(RegistryHive.CurrentUser, RegistryView.Registry64, DwmKey, name, restoredPrevalence, RegistryValueKind.DWord);
+                else if (name == "AccentColorInactive")
+                    DeleteRegValue(RegistryHive.CurrentUser, RegistryView.Registry64, DwmKey, name);
+                DeleteRegValue(RegistryHive.CurrentUser, RegistryView.Registry64, BackupKey, "Dwm" + name);
+            }
+
+            int? autoColor = GetDword(RegistryHive.CurrentUser, BackupKey, "AutoColorization");
+            if (autoColor.HasValue) SetReg(RegistryHive.CurrentUser, RegistryView.Registry64, @"Control Panel\Desktop", "AutoColorization", autoColor.Value, RegistryValueKind.DWord);
+            DeleteRegValue(RegistryHive.CurrentUser, RegistryView.Registry64, BackupKey, "AutoColorization");
+            DeleteRegValue(RegistryHive.CurrentUser, RegistryView.Registry64, BackupKey, "DwmBackedUp");
+
+            NativeMethods.BroadcastColorChange();
+            RestartDwm();
+        }
+
+        // DWM only re-reads its colorization registry values at startup. Ending dwm.exe in this
+        // session makes Winlogon restart it at once (about a second of screen flicker).
+        // dwm.exe runs as the "Window Manager\DWM-n" account, so ending it needs SeDebugPrivilege.
+        private static void RestartDwm()
+        {
+            int session = Process.GetCurrentProcess().SessionId;
+            string lastError = null;
+            bool killed = false;
+
+            try { Process.EnterDebugMode(); }
+            catch (Exception ex) { lastError = "SeDebugPrivilege: " + ex.Message; }
+
+            try
+            {
+                foreach (Process p in Process.GetProcessesByName("dwm"))
+                {
+                    using (p)
+                    {
+                        if (p.SessionId != session) continue;
+                        try { p.Kill(); killed = true; }
+                        catch (Exception ex) { lastError = ex.Message; }
+                    }
+                }
+            }
+            finally
+            {
+                try { Process.LeaveDebugMode(); }
+                catch { }
+            }
+
+            if (!killed)
+            {
+                // Fallback: taskkill as the elevated user, limited to this session's dwm.exe.
+                string output = RunCmdOutput("taskkill.exe", string.Format("/F /IM dwm.exe /FI \"SESSION eq {0}\"", session));
+                if (output.IndexOf("SUCCESS", StringComparison.OrdinalIgnoreCase) < 0)
+                    throw new InvalidOperationException("Colors saved, but the window manager could not be restarted (" +
+                        (lastError ?? output.Trim()) + "). Sign out and back in to apply them.");
+            }
+        }
+
         public static void CreateRestorePoint()
         {
             string cmd =
@@ -1171,7 +1288,7 @@ namespace WindowsTweaksApp
                             <StackPanel>
                                 <Grid>
                                     <TextBlock Text='ACTIVE TWEAKS' FontSize='10' FontWeight='Bold' Foreground='#64748B'/>
-                                    <TextBlock x:Name='TxtActiveRatio' Text='0 / 14' FontSize='12' FontWeight='Bold' Foreground='#60A5FA' HorizontalAlignment='Right'/>
+                                    <TextBlock x:Name='TxtActiveRatio' Text='0 / 15' FontSize='12' FontWeight='Bold' Foreground='#60A5FA' HorizontalAlignment='Right'/>
                                 </Grid>
                                 <Border Background='#1E293B' Height='6' CornerRadius='3' Margin='0,8,0,0'>
                                     <Border x:Name='BarProgress' Background='#3B82F6' Height='6' CornerRadius='3' HorizontalAlignment='Left' Width='0'/>
@@ -1520,6 +1637,32 @@ namespace WindowsTweaksApp
                                 </Grid>
                             </Border>
 
+                            <!-- 15. Solid Black Window Borders -->
+                            <Border x:Name='CardBlackBorders' Style='{StaticResource TweakCard}'>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width='42'/>
+                                        <ColumnDefinition Width='*'/>
+                                        <ColumnDefinition Width='Auto'/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column='0' Width='36' Height='36' CornerRadius='8' Background='#1F2937' VerticalAlignment='Center'>
+                                        <TextBlock Text='&#xE737;' FontFamily='Segoe MDL2 Assets' FontSize='15' Foreground='#E5E7EB' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                                    </Border>
+                                    <StackPanel Grid.Column='1' Margin='12,0,14,0'>
+                                        <StackPanel Orientation='Horizontal'>
+                                            <TextBlock Text='Solid Black Window Borders' FontSize='13.5' FontWeight='SemiBold'/>
+                                            <Border x:Name='PillBlackBorders' CornerRadius='4' Padding='7,2' Margin='10,0,0,0'>
+                                                <TextBlock x:Name='LblBlackBorders' Text='...' FontSize='10' FontWeight='Bold'/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text='Replaces the thin white/grey 1px border around every window with solid black. A small background helper in your startup programs recolors each new window as it opens (windows of apps run as administrator keep theirs); revert stops it and restores the default border.'
+                                                   FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
+                                        <TextBlock x:Name='DetBlackBorders' Text='' FontSize='11' Foreground='#5E6F88' Margin='0,2,0,0'/>
+                                    </StackPanel>
+                                    <CheckBox x:Name='TglBlackBorders' Grid.Column='2' Style='{StaticResource ToggleSwitch}'/>
+                                </Grid>
+                            </Border>
+
                             <!-- 8. Disable Windows Sounds -->
                             <Border x:Name='CardSounds' Style='{StaticResource TweakCard}'>
                                 <Grid>
@@ -1850,6 +1993,7 @@ namespace WindowsTweaksApp
                 new CardMeta { Card = (Border)win.FindName("CardHiddenFiles"), Category = "Shell",  SearchText = "show hidden files extensions protected os superhidden explorer" },
                 new CardMeta { Card = (Border)win.FindName("CardContextMenu"), Category = "Shell",  SearchText = "restore classic right click context menu windows 10" },
                 new CardMeta { Card = (Border)win.FindName("CardWatermark"),   Category = "Shell",  SearchText = "remove hide desktop watermark evaluation license valid build test mode ltsc" },
+                new CardMeta { Card = (Border)win.FindName("CardBlackBorders"), Category = "Shell", SearchText = "black window border white outline frame accent color title bar dwm dark" },
                 new CardMeta { Card = (Border)win.FindName("CardSounds"),      Category = "System", SearchText = "disable windows system startup sounds mute audio beep" },
                 new CardMeta { Card = (Border)win.FindName("CardMouseAccel"),  Category = "System", SearchText = "disable mouse acceleration enhance pointer precision raw input" },
                 new CardMeta { Card = (Border)win.FindName("CardStickyKeys"),  Category = "System", SearchText = "disable sticky keys filter keys toggle shift popup beep" },
@@ -1995,6 +2139,7 @@ namespace WindowsTweaksApp
                     TweakStatus s12 = TweakEngine.GetExecPolicyStatus();
                     TweakStatus s13 = TweakEngine.GetPowerPlanStatus();
                     TweakStatus s14 = TweakEngine.GetWatermarkStatus();
+                    TweakStatus s15 = TweakEngine.GetBlackBordersStatus();
 
                     applyCardStatus("PillStartMenu", "LblStartMenu", "DetStartMenu", "TglStartMenu", s1);
                     applyCardStatus("PillWebSearch", "LblWebSearch", "DetWebSearch", "TglWebSearch", s2);
@@ -2012,8 +2157,9 @@ namespace WindowsTweaksApp
                     applyCardStatus("PillExecPolicy", "LblExecPolicy", "DetExecPolicy", "TglExecPolicy", s12);
                     applyCardStatus("PillPowerPlan", "LblPowerPlan", "DetPowerPlan", "TglPowerPlan", s13);
                     applyCardStatus("PillWatermark", "LblWatermark", "DetWatermark", "TglWatermark", s14);
+                    applyCardStatus("PillBlackBorders", "LblBlackBorders", "DetBlackBorders", "TglBlackBorders", s15);
 
-                    TweakStatus[] all = new[] { s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14 };
+                    TweakStatus[] all = new[] { s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15 };
                     int active = 0;
                     foreach (TweakStatus ts in all) if (ts.State == TweakState.Applied) active++;
 
@@ -2197,6 +2343,16 @@ namespace WindowsTweaksApp
                     runSafe("Restore Desktop Watermark", TweakEngine.RevertWatermarkPatch, null);
             };
 
+            CheckBox tglBlackBorders = (CheckBox)win.FindName("TglBlackBorders");
+            tglBlackBorders.Click += delegate
+            {
+                if (_suppressToggleEvents) return;
+                if (tglBlackBorders.IsChecked == true)
+                    runSafe("Enable Solid Black Window Borders", TweakEngine.ApplyBlackBorders, null);
+                else
+                    runSafe("Restore Default Window Borders", TweakEngine.RevertBlackBorders, null);
+            };
+
             CheckBox tglSounds = (CheckBox)win.FindName("TglSounds");
             tglSounds.Click += delegate
             {
@@ -2347,7 +2503,8 @@ namespace WindowsTweaksApp
                             DisableTipsAndAds = (tglTips.IsChecked == true),
                             PowerShellExecPolicy = (tglExec.IsChecked == true),
                             UltimatePowerPlan = (tglPower.IsChecked == true),
-                            RemoveDesktopWatermark = (tglWatermark.IsChecked == true)
+                            RemoveDesktopWatermark = (tglWatermark.IsChecked == true),
+                            BlackWindowBorders = (tglBlackBorders.IsChecked == true)
                         };
                         JavaScriptSerializer ser = new JavaScriptSerializer();
                         File.WriteAllText(sfd.FileName, ser.Serialize(prof));
@@ -2388,6 +2545,7 @@ namespace WindowsTweaksApp
                         if (p.PowerShellExecPolicy) TweakEngine.ApplyExecPolicy(); else TweakEngine.RevertExecPolicy();
                         if (p.UltimatePowerPlan) TweakEngine.ApplyUltimatePowerPlan(); else TweakEngine.RevertUltimatePowerPlan();
                         if (p.RemoveDesktopWatermark) TweakEngine.ApplyWatermarkPatch(); else TweakEngine.RevertWatermarkPatch();
+                        if (p.BlackWindowBorders) TweakEngine.ApplyBlackBorders(); else TweakEngine.RevertBlackBorders();
 
                         refreshAll();
                         log("Imported & applied profile: " + Path.GetFileName(ofd.FileName), "OK");
@@ -2412,7 +2570,7 @@ namespace WindowsTweaksApp
 
             ((Button)win.FindName("BtnApplyAll")).Click += delegate
             {
-                runSafe("Apply All 14 Tweaks", delegate
+                runSafe("Apply All 15 Tweaks", delegate
                 {
                     TweakEngine.ApplyStartMenu();
                     TweakEngine.ApplyWebSearch();
@@ -2428,19 +2586,20 @@ namespace WindowsTweaksApp
                     TweakEngine.ApplyExecPolicy();
                     TweakEngine.ApplyUltimatePowerPlan();
                     TweakEngine.ApplyWatermarkPatch();
-                }, "All 14 tweaks applied! Click 'Restart Explorer Now' (and sign out/in once for Start Menu).");
+                    TweakEngine.ApplyBlackBorders();
+                }, "All 15 tweaks applied! Click 'Restart Explorer Now' (and sign out/in once for Start Menu).");
             };
 
             ((Button)win.FindName("BtnRevertAll")).Click += delegate
             {
                 MessageBoxResult confirm = MessageBox.Show(
-                    "Revert all 14 tweaks back to Windows defaults?",
+                    "Revert all 15 tweaks back to Windows defaults?",
                     "Confirm Revert All",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
                 if (confirm != MessageBoxResult.Yes) return;
 
-                runSafe("Revert All 14 Tweaks", delegate
+                runSafe("Revert All 15 Tweaks", delegate
                 {
                     TweakEngine.RevertStartMenu();
                     TweakEngine.RevertWebSearch();
@@ -2456,7 +2615,8 @@ namespace WindowsTweaksApp
                     TweakEngine.RevertExecPolicy();
                     TweakEngine.RevertUltimatePowerPlan();
                     TweakEngine.RevertWatermarkPatch();
-                }, "All 14 tweaks reverted! Restart Explorer to restore default shell UI.");
+                    TweakEngine.RevertBlackBorders();
+                }, "All 15 tweaks reverted! Restart Explorer to restore default shell UI.");
             };
 
             ((Button)win.FindName("BtnRefresh")).Click += delegate
@@ -2467,7 +2627,7 @@ namespace WindowsTweaksApp
 
             setCategory("All");
             refreshAll();
-            log("Ready. 14 tweaks, WinUtil, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
+            log("Ready. 15 tweaks, WinUtil, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
 
             return win;
         }

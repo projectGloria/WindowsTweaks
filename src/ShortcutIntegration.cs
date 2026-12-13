@@ -102,6 +102,22 @@ namespace WindowsTweaksApp
             }
         }
 
+        // Runs an action as the Explorer user, with that user's Local AppData path and registry hive.
+        internal static void WithUserProfile(Action<string, RegistryKey> action)
+        {
+            using (SafeFileHandle token = OpenExplorerToken())
+            using (WindowsIdentity user = new WindowsIdentity(token.DangerousGetHandle()))
+            {
+                string localAppData = GetLocalAppData(token);
+                using (user.Impersonate())
+                using (RegistryKey hive = Registry.Users.OpenSubKey(user.User.Value, true))
+                {
+                    if (hive == null) throw new InvalidOperationException("Explorer's user registry is unavailable.");
+                    action(localAppData, hive);
+                }
+            }
+        }
+
         private static string GetFolderCommand(string helper)
         {
             return QuoteArgument(helper) + " --edit \"%1\"";
@@ -169,13 +185,18 @@ namespace WindowsTweaksApp
 
         private static string GetHelperPath(SafeFileHandle token)
         {
+            return Path.Combine(GetLocalAppData(token), StorageName, HelperName);
+        }
+
+        private static string GetLocalAppData(SafeFileHandle token)
+        {
             Guid folder = LocalAppData;
             IntPtr path;
             int result = SHGetKnownFolderPath(ref folder, 0, token, out path);
             try
             {
                 Marshal.ThrowExceptionForHR(result);
-                return Path.Combine(Marshal.PtrToStringUni(path), StorageName, HelperName);
+                return Marshal.PtrToStringUni(path);
             }
             finally
             {

@@ -77,18 +77,39 @@ try {
     & $csc @watermarkArgs
     if ($LASTEXITCODE -ne 0) { throw "WatermarkPatcher compilation failed with exit code $LASTEXITCODE" }
 
+    $borderSource = Join-Path $PSScriptRoot 'BorderPainter.cs'
+    $borderExe = Join-Path $scratch 'BorderPainter.exe'
+    $borderManifest = Join-Path $scratch 'BorderPainter.manifest'
+    $borderManifestText = [IO.File]::ReadAllText($manifest).
+        Replace('WindowsTweaks.app', 'WindowsTweaks.BorderPainter').
+        Replace('requireAdministrator', 'asInvoker')
+    [IO.File]::WriteAllText($borderManifest, $borderManifestText)
+    $borderArgs = @(
+        '/nologo',
+        '/target:winexe',
+        '/optimize+',
+        '/platform:x64',
+        '/define:BORDER_CLI',
+        "/out:$borderExe",
+        "/win32manifest:$borderManifest",
+        "/reference:$fxDir\System.dll",
+        $borderSource
+    )
+    & $csc @borderArgs
+    if ($LASTEXITCODE -ne 0) { throw "BorderPainter compilation failed with exit code $LASTEXITCODE" }
+
     $folderIconsSource = Join-Path $PSScriptRoot 'FolderIconApplier.cs'
     $mainArgs = @(
         "/out:$outExe", "/win32icon:$icoPath", "/win32manifest:$manifest",
-        "/resource:$icoPath,AppIcon.ico", "/resource:$helperExe,CustomShortcutCreator.exe", "/resource:$watermarkExe,WatermarkPatcher.exe",
-        $srcFile, $sharedSource, $folderIconsSource, $watermarkSource
+        "/resource:$icoPath,AppIcon.ico", "/resource:$helperExe,CustomShortcutCreator.exe", "/resource:$watermarkExe,WatermarkPatcher.exe", "/resource:$borderExe,BorderPainter.exe",
+        $srcFile, $sharedSource, $folderIconsSource, $watermarkSource, $borderSource
     )
     Write-Host "Compiling $outExe ..."
     & $csc @common @mainArgs
     if ($LASTEXITCODE -ne 0) { throw "Compilation failed with exit code $LASTEXITCODE" }
 }
 finally {
-    Remove-Item -LiteralPath $helperExe, $helperManifest, $watermarkExe, $watermarkManifest -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $helperExe, $helperManifest, $watermarkExe, $watermarkManifest, $borderExe, $borderManifest -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $scratch -ErrorAction SilentlyContinue
 }
 
