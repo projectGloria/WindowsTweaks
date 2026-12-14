@@ -1915,6 +1915,34 @@ namespace WindowsTweaksApp
                                 </Grid>
                             </Border>
 
+                            <!-- 15. Install winget -->
+                            <Border x:Name='CardWinget' Style='{StaticResource TweakCard}' BorderBrush='#1E3A5F'>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width='42'/>
+                                        <ColumnDefinition Width='*'/>
+                                        <ColumnDefinition Width='Auto'/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column='0' Width='36' Height='36' CornerRadius='8' Background='#083344' VerticalAlignment='Center'>
+                                        <TextBlock Text='&#xE896;' FontFamily='Segoe MDL2 Assets' FontSize='16' Foreground='#22D3EE' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                                    </Border>
+                                    <StackPanel Grid.Column='1' Margin='12,0,14,0'>
+                                        <StackPanel Orientation='Horizontal'>
+                                            <TextBlock Text='Install winget' FontSize='13.5' FontWeight='SemiBold'/>
+                                            <Border x:Name='PillWinget' CornerRadius='4' Padding='7,2' Margin='10,0,0,0' Background='#1E293B'>
+                                                <TextBlock x:Name='LblWinget' Text='CHECKING' FontSize='10' FontWeight='Bold' Foreground='#94A3B8'/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text='Works out what is missing (App Installer, VCLibs, Windows App Runtime) and silently installs or updates winget from GitHub. Works on LTSC.'
+                                                   FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
+                                        <TextBlock x:Name='DetWinget' Text='' FontSize='11' Foreground='#5E6F88' TextWrapping='Wrap' Margin='0,2,0,0'/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>
+                                        <Button x:Name='BtnInstallWinget' Content='Install' Style='{StaticResource EmeraldBtn}'/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
                             <Border x:Name='CardShortcuts' Style='{StaticResource TweakCard}'>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
@@ -2065,6 +2093,7 @@ namespace WindowsTweaksApp
                 new CardMeta { Card = (Border)win.FindName("CardExecPolicy"),  Category = "System", SearchText = "fix powershell execution policy remotesigned scripts" },
                 new CardMeta { Card = (Border)win.FindName("CardPowerPlan"),   Category = "System", SearchText = "ultimate performance power plan powercfg cpu speed" },
                 new CardMeta { Card = (Border)win.FindName("CardWinUtil"),     Category = "Tools",  SearchText = "chris titus tech winutil preset advanced standard minimal gui" },
+                new CardMeta { Card = (Border)win.FindName("CardWinget"),      Category = "Tools",  SearchText = "install winget windows package manager app installer ltsc vclibs runtime update repair" },
                 new CardMeta { Card = (Border)win.FindName("CardShortcuts"),   Category = "MyTools", SearchText = "custom shortcut creator folder file context menu icon path start taskbar quick access pin" },
                 new CardMeta { Card = (Border)win.FindName("CardFolderIcons"), Category = "MyTools", SearchText = "subfolder folder icon applier ico desktop.ini batch apply custom" }
             };
@@ -2519,6 +2548,78 @@ namespace WindowsTweaksApp
                 }
             };
 
+            // winget installer
+            Button btnWinget = (Button)win.FindName("BtnInstallWinget");
+            Border pillWinget = (Border)win.FindName("PillWinget");
+            TextBlock lblWinget = (TextBlock)win.FindName("LblWinget");
+            TextBlock detWinget = (TextBlock)win.FindName("DetWinget");
+            bool wingetBusy = false;
+            Action<string> showWingetStatus = delegate(string version)
+            {
+                if (version != null)
+                {
+                    pillWinget.Background = Hex("#064E3B");
+                    lblWinget.Foreground = Hex("#6EE7B7");
+                    lblWinget.Text = version;
+                    detWinget.Text = "Installed and working · Click Update to check GitHub for a newer release.";
+                    btnWinget.Content = "Update";
+                }
+                else
+                {
+                    pillWinget.Background = Hex("#78350F");
+                    lblWinget.Foreground = Hex("#FCD34D");
+                    lblWinget.Text = "MISSING";
+                    detWinget.Text = "winget is not installed or does not start.";
+                    btnWinget.Content = "Install";
+                }
+                btnWinget.IsEnabled = true;
+            };
+            Action checkWinget = delegate
+            {
+                btnWinget.IsEnabled = false;
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string version = WingetInstaller.GetInstalledVersion();
+                    win.Dispatcher.BeginInvoke(new Action(delegate { if (!wingetBusy) showWingetStatus(version); }));
+                });
+            };
+            btnWinget.Click += delegate
+            {
+                if (wingetBusy) return;
+                wingetBusy = true;
+                btnWinget.IsEnabled = false;
+                btnWinget.Content = "Working...";
+                pillWinget.Background = Hex("#1E293B");
+                lblWinget.Foreground = Hex("#94A3B8");
+                lblWinget.Text = "WORKING";
+                detWinget.Text = "Checking what is missing · Progress appears in the activity log.";
+                log("winget: checking what this PC needs...", "INFO");
+                ThreadPool.QueueUserWorkItem(delegate
+                {
+                    string version = null;
+                    string failure = null;
+                    try
+                    {
+                        version = WingetInstaller.Install(delegate(string level, string message)
+                        {
+                            win.Dispatcher.BeginInvoke(new Action(delegate { log("winget: " + message, level); }));
+                        });
+                    }
+                    catch (Exception ex)
+                    {
+                        failure = ex.Message;
+                    }
+                    if (version == null) version = WingetInstaller.GetInstalledVersion();
+                    win.Dispatcher.BeginInvoke(new Action(delegate
+                    {
+                        wingetBusy = false;
+                        if (failure != null) log("winget install failed: " + failure, "ERROR");
+                        showWingetStatus(version);
+                    }));
+                });
+            };
+            checkWinget();
+
             // System Restore Point (async)
             Button btnRestore = (Button)win.FindName("BtnRestorePoint");
             btnRestore.Click += delegate
@@ -2709,7 +2810,7 @@ namespace WindowsTweaksApp
             win.Closed += delegate { BorderPainter.SetElevatedPainting(false); };
             setCategory("All");
             refreshAll();
-            log("Ready. 16 tweaks, WinUtil, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
+            log("Ready. 16 tweaks, WinUtil, winget installer, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
 
             return win;
         }

@@ -100,10 +100,13 @@ try {
     if ($LASTEXITCODE -ne 0) { throw "BorderPainter compilation failed with exit code $LASTEXITCODE" }
 
     $folderIconsSource = Join-Path $PSScriptRoot 'FolderIconApplier.cs'
+    $wingetSource = Join-Path $PSScriptRoot 'WingetInstaller.cs'
+    $wingetScript = Join-Path $PSScriptRoot 'WingetInstaller.ps1'
     $mainArgs = @(
         "/out:$outExe", "/win32icon:$icoPath", "/win32manifest:$manifest",
         "/resource:$icoPath,AppIcon.ico", "/resource:$helperExe,CustomShortcutCreator.exe", "/resource:$watermarkExe,WatermarkPatcher.exe", "/resource:$borderExe,BorderPainter.exe",
-        $srcFile, $sharedSource, $folderIconsSource, $watermarkSource, $borderSource
+        "/resource:$wingetScript,WingetInstaller.ps1",
+        $srcFile, $sharedSource, $folderIconsSource, $watermarkSource, $borderSource, $wingetSource
     )
     Write-Host "Compiling $outExe ..."
     & $csc @common @mainArgs
