@@ -91,6 +91,7 @@ try {
         '/platform:x64',
         '/define:BORDER_CLI',
         "/out:$borderExe",
+        "/win32icon:$icoPath",
         "/win32manifest:$borderManifest",
         "/reference:$fxDir\System.dll",
         $borderSource

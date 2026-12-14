@@ -11,7 +11,7 @@ namespace WindowsTweaksApp
     // Windows 11 draws a thin light 1px border around every top-level window. It is not the
     // accent color: DWM keeps it per window (DWMWA_BORDER_COLOR). This helper sets that attribute
     // to black on every existing window and on each new one as it appears. It runs unelevated
-    // from the user's startup programs (HKCU Run), so windows of elevated apps keep their border.
+    // from the user's startup programs (HKCU Run), and WindowsTweaks covers elevated windows while open.
     public static class BorderPainter
     {
         private const string MutexName = @"Local\WindowsTweaks-BlackBorders";
@@ -87,8 +87,8 @@ namespace WindowsTweaksApp
         private const int SweepIntervalMs = 2000;
         private static readonly int[] BurstOffsetsMs = { 4, 10, 18, 30, 50, 80, 130, 220, 400, 700 };
 
+        private static readonly WinEventProc _hookProc = OnWinEvent;
 #if BORDER_CLI
-        private static WinEventProc _hookProc; // kept alive for the native hook
         private static readonly Stopwatch _clock = Stopwatch.StartNew();
         private static long NowMs() { return _clock.ElapsedMilliseconds; }
         private static long _burstStart = -1;  // NowMs() when the current repaint burst began, -1 = none
@@ -131,6 +131,38 @@ namespace WindowsTweaksApp
         }
 
 #if !BORDER_CLI
+        // The WPF dispatcher delivers out-of-context events on the UI thread. Keep this
+        // supplement independent of the logon helper's mutex and shutdown event.
+        private static System.Windows.Threading.DispatcherTimer _sweep;
+        private static IntPtr _showHook;
+        private static IntPtr _focusHook;
+
+        public static void SetElevatedPainting(bool enabled)
+        {
+            if (enabled == (_sweep != null)) return;
+            if (!enabled)
+            {
+                _sweep.Stop();
+                _sweep = null;
+                if (_showHook != IntPtr.Zero) UnhookWinEvent(_showHook);
+                if (_focusHook != IntPtr.Zero) UnhookWinEvent(_focusHook);
+                return;
+            }
+
+            _sweep = new System.Windows.Threading.DispatcherTimer();
+            _sweep.Interval = TimeSpan.FromMilliseconds(SweepIntervalMs);
+            _sweep.Tick += delegate
+            {
+                if (IsRunning()) PaintVisible(ColorBlack);
+                else SetElevatedPainting(false);
+            };
+            uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
+            _showHook = SetWinEventHook(EVENT_OBJECT_SHOW, EVENT_OBJECT_SHOW, IntPtr.Zero, _hookProc, 0, 0, flags);
+            _focusHook = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _hookProc, 0, 0, flags);
+            _sweep.Start();
+            PaintVisible(ColorBlack);
+        }
+
         // True when the per-user startup entry points at an installed helper.
         public static bool IsStartupEntryInstalled()
         {
@@ -152,6 +184,7 @@ namespace WindowsTweaksApp
         // and starts it now, all unelevated, as the signed-in user.
         public static void Install()
         {
+            SetElevatedPainting(false);
             StopRunning();
             RemoveLegacyInstall();
 
@@ -182,6 +215,7 @@ namespace WindowsTweaksApp
 
         public static void Uninstall()
         {
+            SetElevatedPainting(false);
             StopRunning();
             PaintAll(ColorDefault);
             RemoveLegacyInstall();
@@ -234,6 +268,8 @@ namespace WindowsTweaksApp
                 StartBurst();
                 return;
             }
+#else
+            if (_sweep == null || (hHook != _showHook && hHook != _focusHook)) return;
 #endif
             if (hWnd == IntPtr.Zero || idObject != 0 || idChild != 0) return;
             if (GetAncestor(hWnd, GA_ROOT) != hWnd) return;
@@ -273,7 +309,6 @@ namespace WindowsTweaksApp
                 if (!created) return 0;
                 using (EventWaitHandle stop = new EventWaitHandle(false, EventResetMode.ManualReset, StopEventName))
                 {
-                    _hookProc = OnWinEvent;
                     uint flags = WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS;
                     IntPtr hookShow = SetWinEventHook(EVENT_OBJECT_CREATE, EVENT_OBJECT_SHOW, IntPtr.Zero, _hookProc, 0, 0, flags);
                     IntPtr hookFg = SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, IntPtr.Zero, _hookProc, 0, 0, flags);

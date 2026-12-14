@@ -773,7 +773,7 @@ namespace WindowsTweaksApp
             catch { }
             bool running = BorderPainter.IsRunning();
             if (startup && running)
-                return new TweakStatus { State = TweakState.Applied, Detail = "Border helper running; every window gets a black border" };
+                return new TweakStatus { State = TweakState.Applied, Detail = "Helper running. WindowsTweaks also paints supported elevated windows while open." };
             if (startup || running)
                 return new TweakStatus { State = TweakState.Partial, Detail = string.Format("Startup entry={0}, Helper={1}", startup ? "Installed" : "Missing", running ? "Running" : "Stopped") };
             return new TweakStatus { State = TweakState.Default, Detail = "Default thin light/grey Windows 11 window border" };
@@ -1692,7 +1692,7 @@ namespace WindowsTweaksApp
                                                 <TextBlock x:Name='LblBlackBorders' Text='...' FontSize='10' FontWeight='Bold'/>
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text='Replaces the thin white/grey 1px border around every window with solid black. A small background helper in your startup programs recolors each new window as it opens (windows of apps run as administrator keep theirs); revert stops it and restores the default border.'
+                                        <TextBlock Text='Paints Windows 11 borders black. BorderPainter.exe starts at sign-in for regular windows. Keep WindowsTweaks open for elevated apps such as Task Manager. Apps that draw their own frames may keep their borders.'
                                                    FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
                                         <TextBlock x:Name='DetBlackBorders' Text='' FontSize='11' Foreground='#5E6F88' Margin='0,2,0,0'/>
                                     </StackPanel>
@@ -2204,6 +2204,7 @@ namespace WindowsTweaksApp
                     TweakStatus s13 = TweakEngine.GetPowerPlanStatus();
                     TweakStatus s14 = TweakEngine.GetWatermarkStatus();
                     TweakStatus s15 = TweakEngine.GetBlackBordersStatus();
+                    BorderPainter.SetElevatedPainting(s15.State == TweakState.Applied);
                     TweakStatus s16 = TweakEngine.GetWindowShadowsStatus();
 
                     applyCardStatus("PillStartMenu", "LblStartMenu", "DetStartMenu", "TglStartMenu", s1);
@@ -2705,6 +2706,7 @@ namespace WindowsTweaksApp
                 log("Live registry status refreshed.", "INFO");
             };
 
+            win.Closed += delegate { BorderPainter.SetElevatedPainting(false); };
             setCategory("All");
             refreshAll();
             log("Ready. 16 tweaks, WinUtil, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
