@@ -102,11 +102,16 @@ try {
     $folderIconsSource = Join-Path $PSScriptRoot 'FolderIconApplier.cs'
     $wingetSource = Join-Path $PSScriptRoot 'WingetInstaller.cs'
     $wingetScript = Join-Path $PSScriptRoot 'WingetInstaller.ps1'
+    $presetSource = Join-Path $PSScriptRoot 'PresetEngine.cs'
+    $presetJson = Join-Path $rootDir 'preset.json'
+    $msiSource = Join-Path $PSScriptRoot 'MsiDriverInstaller.cs'
+    $msiScript = Join-Path $PSScriptRoot 'MsiDriverInstaller.bat'
+    if (-not (Test-Path $presetJson)) { throw "preset.json not found at $presetJson" }
     $mainArgs = @(
         "/out:$outExe", "/win32icon:$icoPath", "/win32manifest:$manifest",
         "/resource:$icoPath,AppIcon.ico", "/resource:$helperExe,CustomShortcutCreator.exe", "/resource:$watermarkExe,WatermarkPatcher.exe", "/resource:$borderExe,BorderPainter.exe",
-        "/resource:$wingetScript,WingetInstaller.ps1",
-        $srcFile, $sharedSource, $folderIconsSource, $watermarkSource, $borderSource, $wingetSource
+        "/resource:$wingetScript,WingetInstaller.ps1", "/resource:$presetJson,preset.json", "/resource:$msiScript,MsiDriverInstaller.bat",
+        $srcFile, $sharedSource, $folderIconsSource, $watermarkSource, $borderSource, $wingetSource, $presetSource, $msiSource
     )
     Write-Host "Compiling $outExe ..."
     & $csc @common @mainArgs

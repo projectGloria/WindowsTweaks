@@ -58,6 +58,7 @@ namespace WindowsTweaksApp
         public bool RemoveDesktopWatermark { get; set; }
         public bool BlackWindowBorders { get; set; }
         public bool DisableWindowShadows { get; set; }
+        public bool BlockDriverUpdates { get; set; }
     }
 
     public class CardMeta
@@ -893,12 +894,38 @@ namespace WindowsTweaksApp
                 throw new System.ComponentModel.Win32Exception();
         }
 
+        // 17. Block Automatic Driver Updates (Windows Update stops searching for device drivers)
+        private const string DriverSearchingKey = @"SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching";
+
+        public static TweakStatus GetDriverUpdatesStatus()
+        {
+            int? v = GetDword(RegistryHive.LocalMachine, DriverSearchingKey, "SearchOrderConfig");
+            if (v == 0)
+                return new TweakStatus { State = TweakState.Applied, Detail = "SearchOrderConfig = 0 · Windows will not download drivers automatically" };
+            return new TweakStatus { State = TweakState.Default, Detail = "SearchOrderConfig = " + (v.HasValue ? v.Value.ToString() : "not set") + " · Windows downloads drivers automatically" };
+        }
+
+        public static void ApplyBlockDriverUpdates()
+        {
+            SetReg(RegistryHive.LocalMachine, RegistryView.Registry64, DriverSearchingKey, "SearchOrderConfig", 0, RegistryValueKind.DWord);
+        }
+
+        public static void RevertBlockDriverUpdates()
+        {
+            SetReg(RegistryHive.LocalMachine, RegistryView.Registry64, DriverSearchingKey, "SearchOrderConfig", 1, RegistryValueKind.DWord);
+        }
+
         public static void CreateRestorePoint()
+        {
+            CreateRestorePoint("WindowsTweaks Backup");
+        }
+
+        public static void CreateRestorePoint(string description)
         {
             string cmd =
                 "$ErrorActionPreference = 'Stop'; " +
                 "Enable-ComputerRestore -Drive ($env:SystemDrive + '\\') -ErrorAction SilentlyContinue; " +
-                "Checkpoint-Computer -Description 'WindowsTweaks Backup' -RestorePointType 'MODIFY_SETTINGS'";
+                "Checkpoint-Computer -Description '" + description.Replace("'", "''").Replace("\"", "") + "' -RestorePointType 'MODIFY_SETTINGS'";
             ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"" + cmd + "\"");
             psi.UseShellExecute = false;
             psi.RedirectStandardOutput = true;
@@ -1325,7 +1352,7 @@ namespace WindowsTweaksApp
                             <StackPanel>
                                 <Grid>
                                     <TextBlock Text='ACTIVE TWEAKS' FontSize='10' FontWeight='Bold' Foreground='#64748B'/>
-                                    <TextBlock x:Name='TxtActiveRatio' Text='0 / 16' FontSize='12' FontWeight='Bold' Foreground='#60A5FA' HorizontalAlignment='Right'/>
+                                    <TextBlock x:Name='TxtActiveRatio' Text='0 / 17' FontSize='12' FontWeight='Bold' Foreground='#60A5FA' HorizontalAlignment='Right'/>
                                 </Grid>
                                 <Border Background='#1E293B' Height='6' CornerRadius='3' Margin='0,8,0,0'>
                                     <Border x:Name='BarProgress' Background='#3B82F6' Height='6' CornerRadius='3' HorizontalAlignment='Left' Width='0'/>
@@ -1882,8 +1909,34 @@ namespace WindowsTweaksApp
                                 </Grid>
                             </Border>
 
-                            <!-- 14. Chris Titus Tech WinUtil -->
-                            <Border x:Name='CardWinUtil' Style='{StaticResource TweakCard}' BorderBrush='#1E3A5F'>
+                            <!-- 17. Block Automatic Driver Updates -->
+                            <Border x:Name='CardDriverUpdates' Style='{StaticResource TweakCard}'>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width='42'/>
+                                        <ColumnDefinition Width='*'/>
+                                        <ColumnDefinition Width='Auto'/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Grid.Column='0' Width='36' Height='36' CornerRadius='8' Background='#172554' VerticalAlignment='Center'>
+                                        <TextBlock Text='&#xE964;' FontFamily='Segoe MDL2 Assets' FontSize='16' Foreground='#60A5FA' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                                    </Border>
+                                    <StackPanel Grid.Column='1' Margin='12,0,14,0'>
+                                        <StackPanel Orientation='Horizontal'>
+                                            <TextBlock Text='Block Automatic Driver Updates' FontSize='13.5' FontWeight='SemiBold'/>
+                                            <Border x:Name='PillDriverUpdates' CornerRadius='4' Padding='7,2' Margin='10,0,0,0'>
+                                                <TextBlock x:Name='LblDriverUpdates' Text='...' FontSize='10' FontWeight='Bold'/>
+                                            </Border>
+                                        </StackPanel>
+                                        <TextBlock Text='Stops Windows Update from searching for and replacing device drivers (DriverSearching\SearchOrderConfig = 0). Install vendor drivers yourself.'
+                                                   FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
+                                        <TextBlock x:Name='DetDriverUpdates' Text='' FontSize='11' Foreground='#5E6F88' Margin='0,2,0,0'/>
+                                    </StackPanel>
+                                    <CheckBox x:Name='TglDriverUpdates' Grid.Column='2' Style='{StaticResource ToggleSwitch}'/>
+                                </Grid>
+                            </Border>
+
+                            <!-- 14. Windows Presets (native preset.json engine) -->
+                            <Border x:Name='CardPresets' Style='{StaticResource TweakCard}' BorderBrush='#1E3A5F'>
                                 <Grid>
                                     <Grid.ColumnDefinitions>
                                         <ColumnDefinition Width='42'/>
@@ -1895,22 +1948,21 @@ namespace WindowsTweaksApp
                                     </Border>
                                     <StackPanel Grid.Column='1' Margin='12,0,14,0'>
                                         <StackPanel Orientation='Horizontal'>
-                                            <TextBlock Text='Chris Titus Tech WinUtil' FontSize='13.5' FontWeight='SemiBold'/>
+                                            <TextBlock Text='Windows Presets' FontSize='13.5' FontWeight='SemiBold'/>
                                             <Border CornerRadius='4' Padding='7,2' Margin='10,0,0,0' Background='#083344'>
-                                                <TextBlock Text='ONLINE' FontSize='10' FontWeight='Bold' Foreground='#22D3EE'/>
+                                                <TextBlock Text='OFFLINE' FontSize='10' FontWeight='Bold' Foreground='#22D3EE'/>
                                             </Border>
                                         </StackPanel>
-                                        <TextBlock Text='Runs christitus.com/win in an elevated PowerShell console with your selected preset.'
+                                        <TextBlock Text='Pick a preset from preset.json, review every tweak and app removal, untick what you want to keep, then apply.'
                                                    FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
                                     </StackPanel>
                                     <StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>
-                                        <ComboBox x:Name='CmbWinUtil' Width='158' SelectedIndex='0' Margin='0,0,8,0' Style='{StaticResource DarkComboBox}'>
-                                            <ComboBoxItem Content='Advanced (Headless)'/>
-                                            <ComboBoxItem Content='Standard (Headless)'/>
-                                            <ComboBoxItem Content='Minimal (Headless)'/>
-                                            <ComboBoxItem Content='Open WinUtil GUI'/>
+                                        <ComboBox x:Name='CmbPreset' Width='130' SelectedIndex='0' Margin='0,0,8,0' Style='{StaticResource DarkComboBox}'>
+                                            <ComboBoxItem Content='Standard'/>
+                                            <ComboBoxItem Content='Minimal'/>
+                                            <ComboBoxItem Content='Advanced'/>
                                         </ComboBox>
-                                        <Button x:Name='BtnLaunchWinUtil' Content='Launch' Style='{StaticResource EmeraldBtn}'/>
+                                        <Button x:Name='BtnPresetNext' Content='Next' Style='{StaticResource EmeraldBtn}'/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -1985,6 +2037,27 @@ namespace WindowsTweaksApp
                                     </StackPanel>
                                     <StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>
                                         <Button x:Name='BtnApplyFolderIcons' Content='Select folder…' Style='{StaticResource SubtleBtn}'/>
+                                    </StackPanel>
+                                </Grid>
+                            </Border>
+
+                            <Border x:Name='CardMsiDrivers' Style='{StaticResource TweakCard}'>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width='42'/>
+                                        <ColumnDefinition Width='*'/>
+                                        <ColumnDefinition Width='Auto'/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border Width='36' Height='36' CornerRadius='8' Background='#3B0A0A' VerticalAlignment='Center'>
+                                        <TextBlock Text='&#xE950;' FontFamily='Segoe MDL2 Assets' FontSize='16' Foreground='#F87171' HorizontalAlignment='Center' VerticalAlignment='Center'/>
+                                    </Border>
+                                    <StackPanel Grid.Column='1' Margin='12,0,14,0'>
+                                        <TextBlock Text='MSI Driver Auto-Installer' FontSize='13.5' FontWeight='SemiBold'/>
+                                        <TextBlock Text='Select your extracted MSI drivers folder to install Chipset, ME, Serial IO, PCIe, Graphics, DTT, Audio, Wi-Fi, Bluetooth and SST/GNA/MVA in order.' FontSize='11.5' Foreground='#8B9BB4' TextWrapping='Wrap' Margin='0,3,0,0'/>
+                                        <TextBlock x:Name='TxtMsiDriversStatus' Text='Ready · Runs each installer one after another in a console window.' FontSize='11' Foreground='#64748B' TextWrapping='Wrap' Margin='0,3,0,0'/>
+                                    </StackPanel>
+                                    <StackPanel Grid.Column='2' Orientation='Horizontal' VerticalAlignment='Center'>
+                                        <Button x:Name='BtnRunMsiDrivers' Content='Run MSI Driver Auto-Installer' Style='{StaticResource SubtleBtn}'/>
                                     </StackPanel>
                                 </Grid>
                             </Border>
@@ -2092,10 +2165,12 @@ namespace WindowsTweaksApp
                 new CardMeta { Card = (Border)win.FindName("CardTipsAds"),     Category = "System", SearchText = "disable windows tips ads lock screen finish setting up nags suggestions" },
                 new CardMeta { Card = (Border)win.FindName("CardExecPolicy"),  Category = "System", SearchText = "fix powershell execution policy remotesigned scripts" },
                 new CardMeta { Card = (Border)win.FindName("CardPowerPlan"),   Category = "System", SearchText = "ultimate performance power plan powercfg cpu speed" },
-                new CardMeta { Card = (Border)win.FindName("CardWinUtil"),     Category = "Tools",  SearchText = "chris titus tech winutil preset advanced standard minimal gui" },
+                new CardMeta { Card = (Border)win.FindName("CardDriverUpdates"), Category = "System", SearchText = "block automatic driver updates windows update device drivers searchorderconfig" },
+                new CardMeta { Card = (Border)win.FindName("CardPresets"),     Category = "Tools",  SearchText = "windows presets preset json standard minimal advanced debloat telemetry appx remove apps review" },
                 new CardMeta { Card = (Border)win.FindName("CardWinget"),      Category = "Tools",  SearchText = "install winget windows package manager app installer ltsc vclibs runtime update repair" },
                 new CardMeta { Card = (Border)win.FindName("CardShortcuts"),   Category = "MyTools", SearchText = "custom shortcut creator folder file context menu icon path start taskbar quick access pin" },
-                new CardMeta { Card = (Border)win.FindName("CardFolderIcons"), Category = "MyTools", SearchText = "subfolder folder icon applier ico desktop.ini batch apply custom" }
+                new CardMeta { Card = (Border)win.FindName("CardFolderIcons"), Category = "MyTools", SearchText = "subfolder folder icon applier ico desktop.ini batch apply custom" },
+                new CardMeta { Card = (Border)win.FindName("CardMsiDrivers"),  Category = "MyTools", SearchText = "msi driver auto installer chipset intel me serial io graphics wifi bluetooth realtek audio pnputil" }
             };
 
             TextBox txtSearch = (TextBox)win.FindName("TxtSearch");
@@ -2235,6 +2310,7 @@ namespace WindowsTweaksApp
                     TweakStatus s15 = TweakEngine.GetBlackBordersStatus();
                     BorderPainter.SetElevatedPainting(s15.State == TweakState.Applied);
                     TweakStatus s16 = TweakEngine.GetWindowShadowsStatus();
+                    TweakStatus s17 = TweakEngine.GetDriverUpdatesStatus();
 
                     applyCardStatus("PillStartMenu", "LblStartMenu", "DetStartMenu", "TglStartMenu", s1);
                     applyCardStatus("PillWebSearch", "LblWebSearch", "DetWebSearch", "TglWebSearch", s2);
@@ -2254,8 +2330,9 @@ namespace WindowsTweaksApp
                     applyCardStatus("PillWatermark", "LblWatermark", "DetWatermark", "TglWatermark", s14);
                     applyCardStatus("PillBlackBorders", "LblBlackBorders", "DetBlackBorders", "TglBlackBorders", s15);
                     applyCardStatus("PillWindowShadows", "LblWindowShadows", "DetWindowShadows", "TglWindowShadows", s16);
+                    applyCardStatus("PillDriverUpdates", "LblDriverUpdates", "DetDriverUpdates", "TglDriverUpdates", s17);
 
-                    TweakStatus[] all = new[] { s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16 };
+                    TweakStatus[] all = new[] { s1, s2, s3, s4, s5, s6, s7, s8, s9, s10, s11, s12, s13, s14, s15, s16, s17 };
                     int active = 0;
                     foreach (TweakStatus ts in all) if (ts.State == TweakState.Applied) active++;
 
@@ -2519,32 +2596,99 @@ namespace WindowsTweaksApp
                     runSafe("Switch Power Plan to Balanced", TweakEngine.RevertUltimatePowerPlan, null);
             };
 
-            // WinUtil Launcher
-            ((Button)win.FindName("BtnLaunchWinUtil")).Click += delegate
+            CheckBox tglDriverUpdates = (CheckBox)win.FindName("TglDriverUpdates");
+            tglDriverUpdates.Click += delegate
             {
-                ComboBox cmb = (ComboBox)win.FindName("CmbWinUtil");
-                int idx = cmb.SelectedIndex;
-                string presetArg = "";
-                if (idx == 0) presetArg = "-Preset Advanced -Run";
-                else if (idx == 1) presetArg = "-Preset Standard -Run";
-                else if (idx == 2) presetArg = "-Preset Minimal -Run";
+                if (_suppressToggleEvents) return;
+                if (tglDriverUpdates.IsChecked == true)
+                    runSafe("Block Automatic Driver Updates", TweakEngine.ApplyBlockDriverUpdates, null);
+                else
+                    runSafe("Allow Automatic Driver Updates", TweakEngine.RevertBlockDriverUpdates, null);
+            };
 
-                string psCmd =
-                    "[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12; " +
-                    "try { $s = Invoke-RestMethod 'https://christitus.com/win'; & ([ScriptBlock]::Create($s)) " + presetArg + " } " +
-                    "catch { Write-Host ('ERROR: ' + $_.Exception.Message) -ForegroundColor Red }; " +
-                    "Write-Host ''; Read-Host 'Press Enter to close'";
-
+            // Windows Presets (preset.json -> Review Changes -> apply checked items)
+            ComboBox cmbPreset = (ComboBox)win.FindName("CmbPreset");
+            ((Button)win.FindName("BtnPresetNext")).Click += delegate
+            {
+                string profile = Convert.ToString(((ComboBoxItem)cmbPreset.SelectedItem).Content);
+                List<string> ids;
                 try
                 {
-                    ProcessStartInfo psi = new ProcessStartInfo("powershell.exe", "-NoProfile -ExecutionPolicy Bypass -Command \"" + psCmd + "\"");
-                    psi.UseShellExecute = true;
-                    Process.Start(psi);
-                    log("Launched Chris Titus WinUtil (" + ((ComboBoxItem)cmb.SelectedItem).Content + ").", "OK");
+                    ids = PresetEngine.BuildSelection(profile);
                 }
                 catch (Exception ex)
                 {
-                    log("Failed to launch WinUtil: " + ex.Message, "ERROR");
+                    log("Preset: " + ex.Message, "ERROR");
+                    MessageBox.Show(win, ex.Message, "Windows Presets", MessageBoxButton.OK, MessageBoxImage.Error);
+                    return;
+                }
+                log(string.Format("Preset '{0}': {1} item(s) loaded from {2}. Review and confirm to apply.", profile, ids.Count, PresetEngine.SourceDescription), "INFO");
+                PresetReviewResult result = PresetReviewWindow.Show(win, profile, ids, delegate(string msg, string level) { log(msg, level); });
+                if (result.Applied > 0 || result.Failed > 0)
+                {
+                    refreshAll();
+                    showRestartBanner("Preset applied. Restart Explorer now, and restart Windows to finish removing apps and services.");
+                }
+                else
+                {
+                    log("Preset review closed without applying anything.", "INFO");
+                }
+            };
+
+            // MSI Driver Auto-Installer
+            Button btnRunMsiDrivers = (Button)win.FindName("BtnRunMsiDrivers");
+            TextBlock txtMsiDriversStatus = (TextBlock)win.FindName("TxtMsiDriversStatus");
+            btnRunMsiDrivers.Click += delegate
+            {
+                try
+                {
+                    IntPtr owner = new System.Windows.Interop.WindowInteropHelper(win).Handle;
+                    string folder = FolderIconApplier.PickFolder(owner, "Select your extracted MSI Drivers folder");
+                    if (string.IsNullOrEmpty(folder)) return;
+
+                    List<string> found = MsiDriverInstaller.FindDriverPackages(folder);
+                    if (found.Count == 0)
+                    {
+                        MessageBoxResult go = MessageBox.Show(win,
+                            "None of the expected MSI driver folders (Chipset-*, MEI_*, SerialIO_*, win64_*, PHWFW*, ...) were found in:\n\n" + folder + "\n\nRun the installer here anyway?",
+                            "MSI Driver Auto-Installer", MessageBoxButton.YesNo, MessageBoxImage.Warning);
+                        if (go != MessageBoxResult.Yes) return;
+                    }
+                    else
+                    {
+                        log("MSI drivers: found " + string.Join(", ", found.ToArray()), "INFO");
+                    }
+
+                    btnRunMsiDrivers.IsEnabled = false;
+                    txtMsiDriversStatus.Text = "Running · Follow the console window. " + folder;
+                    log("MSI drivers: starting the auto-installer in " + folder, "INFO");
+                    ThreadPool.QueueUserWorkItem(delegate
+                    {
+                        string failure = null;
+                        int exitCode = 0;
+                        try { exitCode = MsiDriverInstaller.Run(folder); }
+                        catch (Exception ex) { failure = ex.Message; }
+                        win.Dispatcher.BeginInvoke(new Action(delegate
+                        {
+                            btnRunMsiDrivers.IsEnabled = true;
+                            if (failure != null)
+                            {
+                                txtMsiDriversStatus.Text = "Failed · " + failure;
+                                log("MSI drivers failed: " + failure, "ERROR");
+                            }
+                            else
+                            {
+                                txtMsiDriversStatus.Text = "Finished · Restart your PC to complete driver setup.";
+                                log("MSI drivers: installer window closed (exit code " + exitCode + "). Restart your PC.", "OK");
+                            }
+                        }));
+                    });
+                }
+                catch (Exception ex)
+                {
+                    btnRunMsiDrivers.IsEnabled = true;
+                    txtMsiDriversStatus.Text = "Failed · " + ex.Message;
+                    log("MSI drivers failed: " + ex.Message, "ERROR");
                 }
             };
 
@@ -2683,7 +2827,8 @@ namespace WindowsTweaksApp
                             UltimatePowerPlan = (tglPower.IsChecked == true),
                             RemoveDesktopWatermark = (tglWatermark.IsChecked == true),
                             BlackWindowBorders = (tglBlackBorders.IsChecked == true),
-                            DisableWindowShadows = (tglWindowShadows.IsChecked == true)
+                            DisableWindowShadows = (tglWindowShadows.IsChecked == true),
+                            BlockDriverUpdates = (tglDriverUpdates.IsChecked == true)
                         };
                         JavaScriptSerializer ser = new JavaScriptSerializer();
                         File.WriteAllText(sfd.FileName, ser.Serialize(prof));
@@ -2726,6 +2871,7 @@ namespace WindowsTweaksApp
                         if (p.RemoveDesktopWatermark) TweakEngine.ApplyWatermarkPatch(); else TweakEngine.RevertWatermarkPatch();
                         if (p.BlackWindowBorders) TweakEngine.ApplyBlackBorders(); else TweakEngine.RevertBlackBorders();
                         if (p.DisableWindowShadows) TweakEngine.ApplyDisableWindowShadows(); else TweakEngine.RevertDisableWindowShadows();
+                        if (p.BlockDriverUpdates) TweakEngine.ApplyBlockDriverUpdates(); else TweakEngine.RevertBlockDriverUpdates();
 
                         refreshAll();
                         log("Imported & applied profile: " + Path.GetFileName(ofd.FileName), "OK");
@@ -2750,7 +2896,7 @@ namespace WindowsTweaksApp
 
             ((Button)win.FindName("BtnApplyAll")).Click += delegate
             {
-                runSafe("Apply All 16 Tweaks", delegate
+                runSafe("Apply All 17 Tweaks", delegate
                 {
                     TweakEngine.ApplyStartMenu();
                     TweakEngine.ApplyWebSearch();
@@ -2768,19 +2914,20 @@ namespace WindowsTweaksApp
                     TweakEngine.ApplyWatermarkPatch();
                     TweakEngine.ApplyBlackBorders();
                     TweakEngine.ApplyDisableWindowShadows();
-                }, "All 16 tweaks applied! Click 'Restart Explorer Now' (and sign out/in once for Start Menu).");
+                    TweakEngine.ApplyBlockDriverUpdates();
+                }, "All 17 tweaks applied! Click 'Restart Explorer Now' (and sign out/in once for Start Menu).");
             };
 
             ((Button)win.FindName("BtnRevertAll")).Click += delegate
             {
                 MessageBoxResult confirm = MessageBox.Show(
-                    "Revert all 16 tweaks back to Windows defaults?",
+                    "Revert all 17 tweaks back to Windows defaults?",
                     "Confirm Revert All",
                     MessageBoxButton.YesNo,
                     MessageBoxImage.Warning);
                 if (confirm != MessageBoxResult.Yes) return;
 
-                runSafe("Revert All 16 Tweaks", delegate
+                runSafe("Revert All 17 Tweaks", delegate
                 {
                     TweakEngine.RevertStartMenu();
                     TweakEngine.RevertWebSearch();
@@ -2798,7 +2945,8 @@ namespace WindowsTweaksApp
                     TweakEngine.RevertWatermarkPatch();
                     TweakEngine.RevertBlackBorders();
                     TweakEngine.RevertDisableWindowShadows();
-                }, "All 16 tweaks reverted! Restart Explorer to restore default shell UI.");
+                    TweakEngine.RevertBlockDriverUpdates();
+                }, "All 17 tweaks reverted! Restart Explorer to restore default shell UI.");
             };
 
             ((Button)win.FindName("BtnRefresh")).Click += delegate
@@ -2810,7 +2958,7 @@ namespace WindowsTweaksApp
             win.Closed += delegate { BorderPainter.SetElevatedPainting(false); };
             setCategory("All");
             refreshAll();
-            log("Ready. 16 tweaks, WinUtil, winget installer, Custom Shortcut Creator, and Subfolder Icon Applier loaded.", "INFO");
+            log("Ready. 17 tweaks, Windows Presets, winget installer, Custom Shortcut Creator, Subfolder Icon Applier, and MSI Driver Auto-Installer loaded.", "INFO");
 
             return win;
         }

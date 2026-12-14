@@ -46,10 +46,10 @@
       <circle cx="546" cy="241" r="5" fill="#3B82F6" />
       <text x="562" y="246.5" fill="#E4E4E7">JSON Profiles</text>
 
-      <!-- Pill 4: WinUtil Launcher -->
+      <!-- Pill 4: Windows Presets -->
       <rect x="702" y="220" width="188" height="42" rx="10" fill="#181A20" stroke="#2C2F3A" stroke-width="1" />
       <circle cx="724" cy="241" r="5" fill="#3B82F6" />
-      <text x="740" y="246.5" fill="#E4E4E7">WinUtil Launcher</text>
+      <text x="740" y="246.5" fill="#E4E4E7">Windows Presets</text>
     </g>
   </g>
 

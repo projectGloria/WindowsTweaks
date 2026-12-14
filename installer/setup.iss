@@ -40,7 +40,7 @@ Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; GroupDescription: "{
 [Files]
 Source: "..\WindowsTweaks.exe"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\*.reg"; DestDir: "{app}\scripts"; Flags: ignoreversion
-Source: "..\WinUtil-Advanced.bat"; DestDir: "{app}\scripts"; Flags: ignoreversion
+Source: "..\preset.json"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{autoprograms}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"

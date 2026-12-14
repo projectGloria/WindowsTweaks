@@ -23,7 +23,7 @@ Standalone Windows 11 desktop utility and registry script collection for configu
 
 ## About
 
-**Windows Tweaks** is a single-file C# / WPF desktop application (`src/WindowsTweaks.cs`) compiled with the built-in .NET Framework 4.x compiler (`csc.exe`) and zero third-party packages. It embeds an administrator UAC manifest (`src/app.manifest`) to read and write both `HKCU` and `HKLM` 64-bit/32-bit registry hives, invoke Win32 `SystemParametersInfo` / `SHChangeNotify`, and configure power plans via `powercfg.exe`. All 13 built-in tweaks operate strictly offline and can be reverted individually or in bulk; only the optional Chris Titus Tech WinUtil launcher fetches a remote PowerShell script over TLS 1.2. The repository also ships standalone `.reg` files and `WinUtil-Advanced.bat` for applying common tweaks without opening the GUI.
+**Windows Tweaks** is a single-file C# / WPF desktop application (`src/WindowsTweaks.cs`) compiled with the built-in .NET Framework 4.x compiler (`csc.exe`) and zero third-party packages. It embeds an administrator UAC manifest (`src/app.manifest`) to read and write both `HKCU` and `HKLM` 64-bit/32-bit registry hives, invoke Win32 `SystemParametersInfo` / `SHChangeNotify`, and configure power plans via `powercfg.exe`. All built-in tweaks and presets operate strictly offline; tweaks can be reverted individually or in bulk. The repository also ships standalone `.reg` files for applying common tweaks without opening the GUI.
 
 ## Features
 
@@ -33,8 +33,10 @@ Standalone Windows 11 desktop utility and registry script collection for configu
 - **Category Filtering & Live Search** — Filter cards by `All Tweaks`, `Shell & Explorer`, `System & Performance`, or `External Tools`, or narrow by keyword in the search box.
 - **System Restore Point & JSON Profiles** — Create a Windows System Restore Point (`WindowsTweaks Backup`) asynchronously via `Checkpoint-Computer`, and export or import your tweak configuration as a `.json` profile.
 - **One-Click Explorer Restart & Bulk Actions** — Apply All, Revert All (with confirmation prompt), Refresh live status, or restart `StartMenuExperienceHost` and `explorer.exe` directly from the sidebar or the contextual restart banner.
-- **Integrated WinUtil Launcher** — Launch Chris Titus Tech WinUtil in an elevated PowerShell window with `Advanced (Headless)`, `Standard (Headless)`, `Minimal (Headless)`, or `Open WinUtil GUI` modes.
-- **Standalone Scripts Included** — Six `.reg` files and `WinUtil-Advanced.bat` in the repository root for scriptable or manual use outside the GUI.
+- **Windows Presets** — Pick `Standard`, `Minimal`, or `Advanced` from `preset.json`, review every change (plus the `AppxDefault` app removals) with checkboxes in the **Review Changes** window, and apply only what stays ticked, natively and offline.
+- **MSI Driver Auto-Installer** — Pick an extracted MSI drivers folder and install chipset, ME, Serial IO, graphics, audio, Wi-Fi, Bluetooth and DSP drivers in order from one elevated console.
+- **Block Automatic Driver Updates** — Stops Windows Update from replacing your drivers (`DriverSearching\SearchOrderConfig = 0`).
+- **Standalone Scripts Included** — Six `.reg` files in the repository root for scriptable or manual use outside the GUI.
 
 ## Screenshots
 
@@ -59,7 +61,7 @@ flowchart LR
     C --> D{"User Action"}
     D -- "Toggle / Apply All / Import JSON" --> E["Write HKCU/HKLM, Win32 SPI, or powercfg"]
     D -- "Create Restore Point" --> F["Run Checkpoint-Computer (Async)"]
-    D -- "Launch WinUtil" --> G["Invoke christitus.com/win in PowerShell"]
+    D -- "Windows Presets" --> G["Read preset.json, Review Changes, apply ticked items"]
     E --> H{"Shell Restart Needed?"}
     H -- "Yes" --> I["Show Restart Banner & Restart Explorer"]
     H -- "No" --> J["SHChangeNotify & Refresh Live Status"]
@@ -83,7 +85,7 @@ Run the included PowerShell build script from the repository root:
 `src/build.ps1` invokes `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` with `/target:winexe`, embeds `Windows Tweaks.ico` and `src/app.manifest`, and outputs `WindowsTweaks.exe` in the repository root.
 
 ### Option 3: Standalone `.reg` Files & Batch Script
-You can apply individual tweaks without running `WindowsTweaks.exe` by double-clicking any of the root `.reg` files or running `WinUtil-Advanced.bat` (which self-elevates via UAC and runs the Chris Titus WinUtil `Advanced` preset).
+You can apply individual tweaks without running `WindowsTweaks.exe` by double-clicking any of the root `.reg` files.
 
 ## Usage
 
@@ -110,7 +112,8 @@ You can apply individual tweaks without running `WindowsTweaks.exe` by double-cl
 | Disable Windows Tips, Ads & Setup Nags | System & Performance | `ContentDeliveryManager`, `UserProfileEngagement`, `AdvertisingInfo` | — |
 | Fix PowerShell Execution Policy | System & Performance | `ExecutionPolicy=RemoteSigned` (`HKLM` 64-bit/32-bit & `HKCU`) | `fix-powershell-execution-policy.reg` |
 | Ultimate Performance Power Plan | System & Performance | `powercfg.exe -duplicatescheme e9a42b02-d5df-448d-aa00-03f14749eb61` + `/setactive` | — |
-| Chris Titus Tech WinUtil | External Tools | Elevated PowerShell calling `https://christitus.com/win` | `WinUtil-Advanced.bat` |
+| Block Automatic Driver Updates | System & Performance | `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\DriverSearching\SearchOrderConfig=0` | — |
+| Windows Presets (Standard / Minimal / Advanced) | External Tools | `preset.json` IDs mapped to native registry, service and Appx removal code | — |
 
 ## Configuration
 
@@ -146,4 +149,4 @@ Default filename: `WindowsTweaks-Profile.json`
 - **Start Menu still shows Recommended after toggling:** Click **Restart Explorer & Start** in the sidebar. On Windows 11 24H2, signing out and back in (or rebooting once) may be required for `PolicyManager\current\device\Education` changes to take full effect.
 - **System sounds still play briefly after muting:** Windows caches some sound events per session. Sign out and back in for all muted `AppEvents` entries to apply completely.
 - **`src/build.ps1` cannot find `csc.exe`:** Ensure the .NET Framework 4.x 64-bit runtime is present at `C:\Windows\Microsoft.NET\Framework64\v4.0.30319\csc.exe` and `Windows Tweaks.ico` exists in the repository root.
-- **WinUtil fails to launch:** The WinUtil launcher downloads `https://christitus.com/win` over HTTPS (TLS 1.2) and requires an active internet connection and administrator privileges.
+- **A preset item says SKIPPED:** That `preset.json` ID has no native equivalent yet (for example `WPFTweaksRevertStartMenu`), or there was nothing to change (the app is not installed). Edit `preset.json` next to `WindowsTweaks.exe` to change what each preset contains.
